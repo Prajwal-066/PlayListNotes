@@ -5,7 +5,7 @@ import lombok.*;
 import java.time.Instant;
 
 @Entity
-@Table(name = "playlist")
+@Table(name = "playlists")
 @Getter
 @Setter
 @NoArgsConstructor
