@@ -6,7 +6,6 @@ import { Check, ChevronLeft, ChevronRight, Copy, Download, FileText } from 'luci
 import { apiClient } from '@/api/client';
 import { ErrorBanner } from '@/components/ErrorBanner';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { downloadMarkdownFile } from '@/utils/download';
 import { exportMarkdownToPdf } from '@/utils/pdf';
@@ -89,10 +88,13 @@ export function NotePage() {
   }
 
   return (
-    <div className="space-y-6">
-      <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+    <div className="space-y-8 py-2">
+      <nav
+        aria-label="Breadcrumb"
+        className="flex flex-wrap items-center gap-2 font-mono text-xs text-muted-foreground"
+      >
         <Link to="/" className="hover:text-foreground transition-colors">
-          Playlists
+          Library
         </Link>
         <span aria-hidden="true">/</span>
         <Link to={`/playlists/${id}`} className="hover:text-foreground transition-colors">
@@ -101,7 +103,7 @@ export function NotePage() {
         {note?.title && (
           <>
             <span aria-hidden="true">/</span>
-            <span className="text-foreground font-medium truncate max-w-xs sm:max-w-md">
+            <span className="text-foreground truncate max-w-xs sm:max-w-md">
               {note.title}
             </span>
           </>
@@ -111,80 +113,86 @@ export function NotePage() {
       <ErrorBanner message={error} onRetry={loadNoteAndPlaylist} />
 
       {isLoading ? (
-        <Card className="p-6 space-y-4" aria-label="Loading note">
-          <Skeleton className="h-8 w-2/3" />
-          <Skeleton className="h-4 w-full" />
-          <Skeleton className="h-4 w-5/6" />
-          <Skeleton className="h-32 w-full" />
-          <Skeleton className="h-4 w-3/4" />
-        </Card>
+        <div className="space-y-5 max-w-[68ch]" aria-label="Loading note">
+          <Skeleton className="h-10 w-3/4 rounded-sm" />
+          <Skeleton className="h-4 w-1/4 rounded-sm" />
+          <div className="border-t border-border pt-6 space-y-3">
+            <Skeleton className="h-4 w-full rounded-sm" />
+            <Skeleton className="h-4 w-5/6 rounded-sm" />
+            <Skeleton className="h-28 w-full rounded-sm" />
+            <Skeleton className="h-4 w-3/4 rounded-sm" />
+          </div>
+        </div>
       ) : note ? (
         <>
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="space-y-1">
-              <h1 className="font-serif text-2xl font-semibold tracking-tight sm:text-3xl">{note.title}</h1>
-              {note.generatedAt && (
-                <p className="text-xs text-muted-foreground">
-                  Generated {formatDate(note.generatedAt)}
-                </p>
-              )}
+          <header className="space-y-4 border-b border-foreground/80 pb-5">
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+              <div className="space-y-1.5 min-w-0">
+                <h1 className="font-serif text-3xl leading-[1.15] tracking-tight text-foreground sm:text-4xl">
+                  {note.title}
+                </h1>
+                {note.generatedAt && (
+                  <p className="font-mono text-[11px] text-muted-foreground">
+                    Generated {formatDate(note.generatedAt)}
+                  </p>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <Button variant="outline" size="sm" onClick={handleCopy}>
+                  {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                  {copied ? 'Copied' : 'Copy'}
+                </Button>
+                <Button variant="outline" size="sm" onClick={handleDownload}>
+                  <Download className="h-3.5 w-3.5" />
+                  .md
+                </Button>
+                <Button variant="outline" size="sm" onClick={handleExportPdf}>
+                  <FileText className="h-3.5 w-3.5" />
+                  PDF
+                </Button>
+              </div>
             </div>
+          </header>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <Button variant="outline" size="sm" onClick={handleCopy}>
-                {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
-                {copied ? 'Copied' : 'Copy markdown'}
-              </Button>
-              <Button variant="outline" size="sm" onClick={handleDownload}>
-                <Download className="h-4 w-4" />
-                Download as .md
-              </Button>
-              <Button variant="outline" size="sm" onClick={handleExportPdf}>
-                <FileText className="h-4 w-4" />
-                Export PDF
-              </Button>
-            </div>
-          </div>
+          <article className="markdown-body py-2">
+            <ReactMarkdown remarkPlugins={[remarkGfm]}>
+              {note.markdown}
+            </ReactMarkdown>
+          </article>
 
-          <Card>
-            <CardContent className="p-6 sm:p-8">
-              <article className="markdown-body">
-                <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                  {note.markdown}
-                </ReactMarkdown>
-              </article>
-            </CardContent>
-          </Card>
-
-          <div className="flex items-center justify-between gap-4 pt-2">
+          <nav
+            aria-label="Note pagination"
+            className="flex items-center justify-between gap-4 border-t border-border pt-6"
+          >
             {prevVideo ? (
               <Link to={`/playlists/${id}/videos/${prevVideo.id}`}>
-                <Button variant="outline">
-                  <ChevronLeft className="h-4 w-4" />
-                  Previous video
+                <Button variant="outline" size="sm">
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                  Previous
                 </Button>
               </Link>
             ) : (
-              <Button variant="outline" disabled>
-                <ChevronLeft className="h-4 w-4" />
-                Previous video
+              <Button variant="outline" size="sm" disabled>
+                <ChevronLeft className="h-3.5 w-3.5" />
+                Previous
               </Button>
             )}
 
             {nextVideo ? (
               <Link to={`/playlists/${id}/videos/${nextVideo.id}`}>
-                <Button variant="outline">
-                  Next video
-                  <ChevronRight className="h-4 w-4" />
+                <Button variant="outline" size="sm">
+                  Next
+                  <ChevronRight className="h-3.5 w-3.5" />
                 </Button>
               </Link>
             ) : (
-              <Button variant="outline" disabled>
-                Next video
-                <ChevronRight className="h-4 w-4" />
+              <Button variant="outline" size="sm" disabled>
+                Next
+                <ChevronRight className="h-3.5 w-3.5" />
               </Button>
             )}
-          </div>
+          </nav>
         </>
       ) : null}
     </div>

@@ -1,28 +1,26 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ListVideo } from 'lucide-react';
 import { apiClient } from '@/api/client';
 import { PlaylistForm } from '@/components/PlaylistForm';
 import { PlaylistCard } from '@/components/PlaylistCard';
 import { ErrorBanner } from '@/components/ErrorBanner';
-import { Card } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 
-const WORKFLOW_STEPS = [
+const PROCESS_NOTES = [
   {
-    step: '01',
-    title: 'Paste any playlist',
-    description: 'Drop in a YouTube course or lecture series link to queue every video.',
+    index: '01',
+    label: 'Paste a playlist',
+    detail: 'Any public YouTube course or lecture series is queued video by video.',
   },
   {
-    step: '02',
-    title: 'Watch live progress',
-    description: 'Subtitles are fetched and turned into structured Markdown per video.',
+    index: '02',
+    label: 'Extract & summarize',
+    detail: 'Transcripts are pulled and structured into clean Markdown as they finish.',
   },
   {
-    step: '03',
-    title: 'Read or export .md',
-    description: 'Browse notes cleanly in the browser or download the whole playlist at once.',
+    index: '03',
+    label: 'Read or export',
+    detail: 'Study directly in the browser or download the full set as .md or PDF.',
   },
 ];
 
@@ -72,52 +70,50 @@ export function HomePage() {
   }
 
   return (
-    <div className="space-y-14">
-      <section className="paper-grid relative overflow-hidden rounded-2xl border border-border bg-card/60 px-5 py-8 sm:px-9 sm:py-12">
-        <div className="mx-auto max-w-2xl space-y-6">
-          <div className="space-y-3">
-            <p className="inline-flex items-center gap-2 rounded-full border border-border bg-background px-3 py-1 font-mono text-xs text-muted-foreground">
-              <span className="h-1.5 w-1.5 rounded-full bg-primary" aria-hidden="true" />
-              YouTube playlists → Markdown study notes
-            </p>
-            <h1 className="font-serif text-3xl font-semibold tracking-tight text-foreground sm:text-5xl sm:leading-[1.1]">
-              Turn long playlists into{' '}
-              <span className="italic text-primary">readable study notes.</span>
-            </h1>
-            <p className="max-w-xl text-sm leading-relaxed text-muted-foreground sm:text-base">
-              Skip scrubbing through hours of lectures. Paste a playlist link to extract
-              transcripts, summarize each video into clean notes, and save everything as Markdown.
-            </p>
-          </div>
-
-          <PlaylistForm onSubmit={handleCreatePlaylist} isSubmitting={isSubmitting} />
-
-          <div className="grid gap-4 border-t border-border/80 pt-6 sm:grid-cols-3">
-            {WORKFLOW_STEPS.map((item) => (
-              <div key={item.step} className="space-y-1">
-                <span className="font-mono text-xs font-medium text-primary">
-                  {item.step}
-                </span>
-                <h2 className="text-sm font-semibold text-foreground">{item.title}</h2>
-                <p className="text-xs leading-relaxed text-muted-foreground">
-                  {item.description}
-                </p>
-              </div>
-            ))}
-          </div>
+    <div className="space-y-16 py-2 sm:py-6">
+      <section className="space-y-8">
+        <div className="max-w-2xl space-y-4">
+          <h1 className="font-serif text-4xl leading-[1.08] tracking-tight text-foreground sm:text-6xl">
+            Turn long playlists into{' '}
+            <span className="italic text-primary">readable notes.</span>
+          </h1>
+          <p className="max-w-xl text-sm leading-relaxed text-muted-foreground sm:text-base">
+            Paste a YouTube playlist URL to pull transcripts and produce structured Markdown
+            notes for every video—without scrubbing through hours of footage.
+          </p>
         </div>
+
+        <div className="max-w-2xl">
+          <PlaylistForm onSubmit={handleCreatePlaylist} isSubmitting={isSubmitting} />
+        </div>
+
+        <dl className="grid gap-6 border-t border-border pt-6 sm:grid-cols-3 sm:gap-8">
+          {PROCESS_NOTES.map((item) => (
+            <div key={item.index} className="space-y-1.5">
+              <dt className="flex items-baseline gap-2">
+                <span className="font-mono text-[11px] text-primary tabular-nums">
+                  {item.index}
+                </span>
+                <span className="text-sm font-medium text-foreground">{item.label}</span>
+              </dt>
+              <dd className="text-xs leading-relaxed text-muted-foreground">
+                {item.detail}
+              </dd>
+            </div>
+          ))}
+        </dl>
       </section>
 
-      <section aria-labelledby="recent-playlists-heading" className="space-y-5">
-        <div className="flex items-baseline justify-between border-b border-border pb-3">
+      <section aria-labelledby="recent-playlists-heading" className="space-y-4">
+        <div className="flex items-baseline justify-between border-b border-foreground/80 pb-2.5">
           <h2
             id="recent-playlists-heading"
-            className="font-serif text-2xl font-semibold tracking-tight"
+            className="font-serif text-2xl tracking-tight text-foreground sm:text-[1.75rem]"
           >
-            Your playlists
+            Library
           </h2>
           {!isLoading && playlists.length > 0 && (
-            <span className="font-mono text-xs text-muted-foreground">
+            <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
               {playlists.length} {playlists.length === 1 ? 'playlist' : 'playlists'}
             </span>
           )}
@@ -126,22 +122,25 @@ export function HomePage() {
         <ErrorBanner message={error} onRetry={loadPlaylists} />
 
         {isLoading ? (
-          <div className="space-y-3" aria-label="Loading playlists">
-            <Skeleton className="h-24 w-full rounded-xl" />
-            <Skeleton className="h-24 w-full rounded-xl" />
+          <div className="divide-y divide-border border-b border-border" aria-label="Loading playlists">
+            <div className="py-5 space-y-2.5">
+              <Skeleton className="h-5 w-1/2 rounded-sm" />
+              <Skeleton className="h-3.5 w-1/4 rounded-sm" />
+            </div>
+            <div className="py-5 space-y-2.5">
+              <Skeleton className="h-5 w-2/5 rounded-sm" />
+              <Skeleton className="h-3.5 w-1/3 rounded-sm" />
+            </div>
           </div>
         ) : playlists.length === 0 && !error ? (
-          <Card className="flex flex-col items-center justify-center gap-2.5 p-10 text-center">
-            <div className="flex h-11 w-11 items-center justify-center rounded-full bg-secondary text-muted-foreground">
-              <ListVideo className="h-5 w-5" />
-            </div>
-            <p className="font-serif text-lg font-medium text-foreground">No playlists yet</p>
-            <p className="max-w-sm text-sm text-muted-foreground">
-              Paste a YouTube playlist URL above to generate your first set of study notes.
+          <div className="border-b border-border py-12 text-center space-y-1.5">
+            <p className="font-serif text-xl text-foreground">No playlists yet</p>
+            <p className="text-sm text-muted-foreground">
+              Paste a YouTube playlist URL above to generate your first set of notes.
             </p>
-          </Card>
+          </div>
         ) : (
-          <div className="space-y-3">
+          <div className="divide-y divide-border border-b border-border">
             {playlists.map((playlist) => (
               <PlaylistCard
                 key={playlist.id}

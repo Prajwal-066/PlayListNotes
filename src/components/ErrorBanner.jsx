@@ -7,10 +7,10 @@ export function ErrorBanner({ message, onRetry }) {
   return (
     <div
       role="alert"
-      className="flex flex-col gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-200 sm:flex-row sm:items-center sm:justify-between"
+      className="flex flex-col gap-3 rounded-md border border-destructive/40 bg-destructive/5 px-4 py-3 text-sm text-destructive sm:flex-row sm:items-center sm:justify-between"
     >
       <div className="flex items-start gap-2.5">
-        <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
+        <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
         <span>{message}</span>
       </div>
       {onRetry && (
@@ -18,7 +18,7 @@ export function ErrorBanner({ message, onRetry }) {
           variant="outline"
           size="sm"
           onClick={onRetry}
-          className="self-start border-red-300 bg-white/80 text-red-800 hover:bg-red-100 dark:border-red-800 dark:bg-red-950 dark:text-red-200 dark:hover:bg-red-900/60 sm:self-auto"
+          className="self-start border-destructive/40 text-destructive hover:bg-destructive/10 sm:self-auto"
         >
           Try again
         </Button>

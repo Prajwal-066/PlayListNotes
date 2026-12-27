@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, Download, FileText, Film } from 'lucide-react';
+import { ArrowLeft, Download, FileText } from 'lucide-react';
 import { apiClient } from '@/api/client';
 import { usePolling } from '@/hooks/usePolling';
 import { VideoRow } from '@/components/VideoRow';
 import { StatusBadge } from '@/components/StatusBadge';
 import { ErrorBanner } from '@/components/ErrorBanner';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Progress } from '@/components/ui/progress';
 import { Skeleton } from '@/components/ui/skeleton';
 import { downloadMarkdownFile } from '@/utils/download';
@@ -104,88 +103,102 @@ export function PlaylistPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8 py-2">
       <Link
         to="/"
-        className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors"
+        className="inline-flex items-center gap-1.5 font-mono text-xs text-muted-foreground hover:text-foreground transition-colors"
       >
-        <ArrowLeft className="h-4 w-4" />
-        All playlists
+        <ArrowLeft className="h-3.5 w-3.5" />
+        Library
       </Link>
 
       <ErrorBanner message={error} onRetry={loadPlaylist} />
       <ErrorBanner message={downloadError} />
 
       {isLoading ? (
-        <div className="space-y-4" aria-label="Loading playlist">
-          <Skeleton className="h-36 w-full rounded-xl" />
-          <Skeleton className="h-16 w-full rounded-xl" />
-          <Skeleton className="h-16 w-full rounded-xl" />
-          <Skeleton className="h-16 w-full rounded-xl" />
+        <div className="space-y-6" aria-label="Loading playlist">
+          <div className="space-y-3">
+            <Skeleton className="h-9 w-2/3 rounded-sm" />
+            <Skeleton className="h-4 w-1/3 rounded-sm" />
+          </div>
+          <div className="divide-y divide-border border-y border-border">
+            <Skeleton className="h-12 w-full rounded-none" />
+            <Skeleton className="h-12 w-full rounded-none" />
+            <Skeleton className="h-12 w-full rounded-none" />
+          </div>
         </div>
       ) : playlist ? (
         <>
-          <Card>
-            <CardHeader className="gap-4 sm:flex-row sm:items-start sm:justify-between">
+          <header className="space-y-5">
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
               <div className="space-y-2">
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <CardTitle className="font-serif text-2xl">{playlist.title}</CardTitle>
+                <div className="flex flex-wrap items-center gap-3">
                   <StatusBadge status={playlist.status} />
+                  {hasActiveVideos && (
+                    <span className="font-mono text-[11px] text-muted-foreground">
+                      refreshing automatically
+                    </span>
+                  )}
                 </div>
-                <p className="text-sm text-muted-foreground">
-                  {doneVideos.length} of {totalCount} done
+                <h1 className="font-serif text-3xl leading-tight tracking-tight text-foreground sm:text-4xl">
+                  {playlist.title}
+                </h1>
+                <p className="font-mono text-xs text-muted-foreground tabular-nums">
+                  {doneVideos.length} of {totalCount} ready
                   {failedCount > 0 ? ` · ${failedCount} failed` : ''}
-                  {hasActiveVideos ? ' · Updating automatically...' : ''}
+                  {` · ${progressPercent}%`}
                 </p>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2 self-start shrink-0">
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <Button
                   variant="outline"
+                  size="sm"
                   onClick={() => handleExportAll('md')}
                   disabled={doneVideos.length === 0 || isDownloadingAll}
                 >
-                  <Download className="h-4 w-4" />
-                  {isDownloadingAll ? 'Building file...' : 'Download all notes'}
+                  <Download className="h-3.5 w-3.5" />
+                  {isDownloadingAll ? 'Exporting…' : 'Export .md'}
                 </Button>
                 <Button
                   variant="outline"
+                  size="sm"
                   onClick={() => handleExportAll('pdf')}
                   disabled={doneVideos.length === 0 || isDownloadingAll}
                 >
-                  <FileText className="h-4 w-4" />
-                  Export all PDF
+                  <FileText className="h-3.5 w-3.5" />
+                  Export PDF
                 </Button>
               </div>
-            </CardHeader>
+            </div>
 
-            <CardContent className="space-y-2">
-              <Progress value={progressPercent} />
-              <p className="text-xs text-muted-foreground text-right">{progressPercent}% complete</p>
-            </CardContent>
-          </Card>
+            <Progress value={progressPercent} />
+          </header>
 
           {orderedVideos.length === 0 ? (
-            <Card className="flex flex-col items-center justify-center gap-2 p-10 text-center">
-              <div className="flex h-11 w-11 items-center justify-center rounded-full bg-secondary text-muted-foreground">
-                <Film className="h-5 w-5" />
-              </div>
-              <p className="font-medium">No videos in this playlist</p>
+            <div className="border-y border-border py-12 text-center space-y-1.5">
+              <p className="font-serif text-xl text-foreground">No videos found</p>
               <p className="text-sm text-muted-foreground">
                 The playlist appears to be empty or has no accessible videos.
               </p>
-            </Card>
-          ) : (
-            <div className="space-y-2.5">
-              {orderedVideos.map((video) => (
-                <VideoRow
-                  key={video.id}
-                  playlistId={playlist.id}
-                  video={video}
-                  onRetry={handleRetryVideo}
-                />
-              ))}
             </div>
+          ) : (
+            <section aria-label="Videos">
+              <div className="flex items-center justify-between border-b border-foreground/80 px-2 pb-2 font-mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground">
+                <span>Video</span>
+                <span>Status</span>
+              </div>
+              <div className="divide-y divide-border border-b border-border">
+                {orderedVideos.map((video) => (
+                  <VideoRow
+                    key={video.id}
+                    playlistId={playlist.id}
+                    video={video}
+                    onRetry={handleRetryVideo}
+                  />
+                ))}
+              </div>
+            </section>
           )}
         </>
       ) : null}
