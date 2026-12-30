@@ -5,12 +5,14 @@ import java.util.List;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.pw.playlist_notes.dto.PlaylistDetailResponse;
-import com.pw.playlist_notes.dto.PlaylistSummaryResponse;
 import com.pw.playlist_notes.dto.*;
 import com.pw.playlist_notes.model.JobStatus;
 import com.pw.playlist_notes.model.Playlist;
 import com.pw.playlist_notes.model.videos;
+import com.pw.playlist_notes.repository.PlaylistRepository;
+import com.pw.playlist_notes.repository.VideoRepository;
+
+import com.pw.playlist_notes.repository.NoteRepository;
 import com.pw.playlist_notes.repository.PlaylistRepository;
 import com.pw.playlist_notes.repository.VideoRepository;
 
@@ -23,6 +25,7 @@ public class PlaylistService {
 
     private final PlaylistRepository P;
     private final VideoRepository videoRepository;
+     private final NoteRepository noteRepository;
 
     @Transactional
     public  PlaylistSummaryResponse createPlaylist(String url){
@@ -42,7 +45,7 @@ public class PlaylistService {
 
     @Transactional(readOnly = true)
     public List<PlaylistSummaryResponse>getAllPlaylists(){
-        return P.findAllByCreatedAtDesc()
+        return P.findAllOrderByCreatedAtDesc()
                                 .stream()
                                 .map(this::toSummary)
                                 .toList();
@@ -77,6 +80,10 @@ public class PlaylistService {
             throw new IllegalArgumentException("Playlist not found: " + id);
         }
         P.deleteById(id);
+
+        noteRepository.deleteAllByPlaylistId(id);
+        videoRepository.deleteAllByPlaylistId(id);
+        P.deleteById(id);
     }
 
     @Transactional
@@ -85,6 +92,14 @@ public class PlaylistService {
                 .orElseThrow(() -> new IllegalArgumentException("Playlist not found: " + playlistId));
 
         List<videos> allVideos = videoRepository.findByPlaylistIdOrderByPositionAsc(playlistId);
+
+        if (allVideos.isEmpty()) {
+            playlist.setTotal_videos(0);
+            playlist.setDone_videos(0);
+            playlist.setStatus(JobStatus.QUEUED);
+            P.save(playlist);
+            return;
+        }
 
         int doneCount = (int) allVideos.stream()
                 .filter(v -> v.getStatus() == JobStatus.DONE)

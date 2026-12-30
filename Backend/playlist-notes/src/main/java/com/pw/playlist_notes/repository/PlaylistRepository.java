@@ -7,5 +7,5 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import com.pw.playlist_notes.model.Playlist;
 
 public interface PlaylistRepository extends JpaRepository<Playlist, Long> {
-    List<Playlist> findAllByCreatedAtDesc();
+    List<Playlist> findAllOrderByCreatedAtDesc();
 }

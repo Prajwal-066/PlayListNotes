@@ -39,11 +39,11 @@ Be honest and precise in interviews about what is **implemented today** vs. what
 | :--- | :--- | :--- |
 | Spring Boot app & Maven build | Done | Spring Boot `4.2.1`, Java `21`, Maven Wrapper (`mvnw`) |
 | JPA Entities (`Playlist`, `videos`, `Notes`, `JobStatus`) | Done | All 3 tables + status enum modeled with relationships & constraints |
-| Repositories (`PlaylistRepository`, `VideoRepository`) | Partial | `NoteRepository` not created yet; `PlaylistRepository` query method needs `OrderBy` fix |
+| Repositories (`PlaylistRepository`, `VideoRepository`, `NoteRepository`) | Done (1 query-name fix needed) | All 3 repositories created, including `@Modifying` JPQL bulk-delete queries for FK-safe playlist deletion; `PlaylistRepository` still needs `By` in `findAllByOrderByCreatedAtDesc()` |
 | DTOs (all 6 Java `record` types) | Done | `CreatePlaylistRequest`, `PlaylistSummaryResponse`, `PlaylistDetailResponse`, `VideoResponse`, `NoteResponse`, `ErrorResponse` |
-| Service (`PlaylistService`) | Done (CRUD + status rollup) | Create, list, get detail, delete, `recalculateStatus()` |
-| REST API (`PlaylistController`) | Partial | `POST`, `GET` (all), `GET /{id}`, `DELETE /{id}` implemented; note & retry endpoints pending |
-| Global Exception Handler (`@RestControllerAdvice`) | Pending | `ErrorResponse` DTO exists, but no handler maps exceptions to 404/400 yet |
+| Services (`PlaylistService`, `VideoService`) | Done (CRUD, note lookup, retry, rollup) | `PlaylistService` adds empty-playlist guard & bottom-up delete (remove extra `P.deleteById`); `VideoService` adds `getVideoNote` & `retryVideo` (move `setStatus` after `FAILED` check) |
+| REST API (`PlaylistController`, `VideoController`) | Done (all 6 contract endpoints) | `/api/playlists` CRUD (`POST`, `GET`, `GET /{id}`, `DELETE /{id}`) + `/api/videos/{id}/note` (`GET`) and `/api/videos/{id}/retry` (`POST`) |
+| Global Exception Handler (`@RestControllerAdvice`) | Pending | `ErrorResponse` DTO exists, but no handler maps exceptions to `404`/`409`/`400` yet |
 | Flyway DB Migrations | Pending | Dependencies present, `spring.flyway.enabled=false`, no `db/migration/*.sql` files yet |
 | Async Note Generation Worker (YouTube + LLM) | Pending | Playlists are currently saved in `QUEUED` state; background pipeline comes next |
 | Unit & Integration Tests | Minimal | Only default `contextLoads()` test in `PlaylistNotesApplicationTests` |
@@ -65,7 +65,7 @@ The backend uses the classic **N-tier / Layered Architecture** so each layer has
                    v  |
 +--------------------------------------------+
 |              Controller Layer              |
-|             PlaylistController             |
+|    PlaylistController  |  VideoController  |
 |    @RestController  |  @Valid  |  DTOs     |
 +--------------------------------------------+
                    |  ^
@@ -73,7 +73,7 @@ The backend uses the classic **N-tier / Layered Architecture** so each layer has
                    v  |
 +--------------------------------------------+
 |               Service Layer                |
-|              PlaylistService               |
+|      PlaylistService  |  VideoService      |
 |     @Transactional  |  Business Logic      |
 |           Entity <-> DTO Mapping           |
 +--------------------------------------------+
@@ -82,7 +82,7 @@ The backend uses the classic **N-tier / Layered Architecture** so each layer has
                    v  |
 +--------------------------------------------+
 |             Repository Layer               |
-|   PlaylistRepository  |  VideoRepository   |
+| PlaylistRepository | VideoRepository | NoteRepository |
 |              Spring Data JPA               |
 +--------------------------------------------+
                    |  ^
@@ -135,12 +135,15 @@ Backend/playlist-notes/
     │   ├── java/com/pw/playlist_notes/
     │   │   ├── PlaylistNotesApplication.java    # Entry point (@SpringBootApplication)
     │   │   ├── controller/
-    │   │   │   └── PlaylistController.java      # REST endpoints under /api/playlists
+    │   │   │   ├── PlaylistController.java      # REST endpoints under /api/playlists
+    │   │   │   └── VideoController.java         # REST endpoints under /api/videos ({id}/note, {id}/retry)
     │   │   ├── service/
-    │   │   │   └── PlaylistService.java         # Business logic, transactions, DTO mapping
+    │   │   │   ├── PlaylistService.java         # Playlist CRUD, status rollup, bottom-up delete
+    │   │   │   └── VideoService.java            # Note lookup & retry video logic
     │   │   ├── repository/
     │   │   │   ├── PlaylistRepository.java      # JpaRepository<Playlist, Long>
-    │   │   │   └── VideoRepository.java         # JpaRepository<videos, Long>
+    │   │   │   ├── VideoRepository.java         # JpaRepository<videos, Long> (+ bulk delete by playlist)
+    │   │   │   └── NoteRepository.java          # JpaRepository<Notes, Long> (+ findByVideoId, bulk delete)
     │   │   ├── model/
     │   │   │   ├── JobStatus.java               # Enum: QUEUED, RUNNING, DONE, FAILED
     │   │   │   ├── Playlist.java                # @Entity -> playlists table
@@ -197,7 +200,7 @@ Every dependency below comes directly from [pom.xml](file:///c:/Users/Prajwal/On
   - `@PostMapping`, `@GetMapping`, `@GetMapping("/{id}")`, `@DeleteMapping("/{id}")` — map HTTP methods + paths.
   - `@PathVariable Long id` — extracts `{id}` from the URL path and converts it to `Long`.
   - `@RequestBody` — deserializes HTTP JSON body into the Java parameter.
-  - `ResponseEntity<T>` — gives full control over status code, headers, and body (used in `createPlaylist` to return `201 Created`).
+  - `ResponseEntity<T>` — gives full control over status code, headers, and body (used in `createPlaylist` for `201 Created` and `retryVideo` for `202 Accepted`).
   - `@ResponseStatus(HttpStatus.NO_CONTENT)` — declaratively sets `204 No Content` for `DELETE`.
 
 ### 5.5 Jakarta Bean Validation (`spring-boot-starter-validation`)
@@ -215,7 +218,8 @@ Every dependency below comes directly from [pom.xml](file:///c:/Users/Prajwal/On
   - **Spring Data JPA:** Abstraction *on top of JPA* that generates repository implementations at runtime from interfaces like `extends JpaRepository<Playlist, Long>`.
 - **Built-in features used:**
   - `JpaRepository<Entity, ID>` gives `save()`, `findById()`, `findAll()`, `existsById()`, `deleteById()`, pagination, and sorting for free.
-  - **Derived query methods:** Spring parses method names into JPQL/SQL — e.g. `findByPlaylistIdOrderByPositionAsc(Long playlistId)` traverses `video.playlist.id` and orders by `position ASC`.
+  - **Derived query methods:** Spring parses method names into JPQL/SQL — e.g. `findByPlaylistIdOrderByPositionAsc(Long playlistId)` traverses `video.playlist.id` and orders by `position ASC`; `findByVideoId(Long videoId)` fetches the `Optional<Notes>` for a video.
+  - **Custom JPQL bulk deletes (`@Modifying` + `@Query`):** Used in `NoteRepository.deleteAllByPlaylistId` and `VideoRepository.deleteAllByPlaylistId` to delete child rows in a single SQL statement per table (bottom-up: `notes` → `videos` → `playlists`) without loading every entity into memory first.
   - **Connection Pooling:** Spring Boot auto-configures **HikariCP** by default so DB connections are reused instead of reopened per request.
 
 ### 5.7 PostgreSQL (`org.postgresql:postgresql`)
@@ -331,7 +335,8 @@ Every dependency below comes directly from [pom.xml](file:///c:/Users/Prajwal/On
 ```
 
 **Playlist status rollup rule** (implemented in `PlaylistService.recalculateStatus`):
-- If **any** video is `QUEUED` or `RUNNING` → Playlist is `RUNNING`
+- If playlist has **0 videos** (`allVideos.isEmpty()`) → keep `QUEUED` (with `total_videos = 0`, `done_videos = 0`) instead of falsely marking `DONE`
+- Else if **any** video is `QUEUED` or `RUNNING` → Playlist is `RUNNING`
 - Else if **any** video is `FAILED` → Playlist is `FAILED`
 - Else → Playlist is `DONE`
 
@@ -353,7 +358,7 @@ Every dependency below comes directly from [pom.xml](file:///c:/Users/Prajwal/On
 | `PlaylistSummaryResponse` | Response | `id`, `url`, `title`, `status`, `totalVideos`, `doneVideos`, `createdAt` | Returned by `POST /api/playlists` and `GET /api/playlists` (omits video list to keep payloads light) |
 | `PlaylistDetailResponse` | Response | Same fields as summary + `List<VideoResponse> videos` | Returned by `GET /api/playlists/{id}` |
 | `VideoResponse` | Response | `id`, `youtubeId`, `title`, `position`, `status`, `errorMessage` | Nested inside `PlaylistDetailResponse` |
-| `NoteResponse` | Response | `videoId`, `title`, `markdown`, `generatedAt` | Ready for future `GET /api/videos/{id}/note` |
+| `NoteResponse` | Response | `videoId`, `title`, `markdown`, `generatedAt` | Returned by `GET /api/videos/{id}/note` |
 | `ErrorResponse` | Response | `message` | Ready for future `@RestControllerAdvice` (`{ "message": "..." }`) |
 
 ---
@@ -368,8 +373,8 @@ Comparing the contract expected by the frontend ([README.md](file:///c:/Users/Pr
 | `GET /api/playlists` | List all playlists (newest first) | `200 OK` | Standard successful read | Yes |
 | `GET /api/playlists/{id}` | Get playlist + ordered videos | `200 OK` / `404` | Returns resource or not found (currently throws `IllegalArgumentException`) | Yes (needs 404 handler) |
 | `DELETE /api/playlists/{id}` | Delete playlist | `204 No Content` | Deletion succeeded; no body needed | Yes |
-| `GET /api/videos/{id}/note` | Fetch Markdown note | `200 OK` / `404` | Returns note or not ready/found | Planned |
-| `POST /api/videos/{id}/retry` | Re-queue a `FAILED` video | `202 Accepted` | Request accepted for async processing, not yet finished | Planned |
+| `GET /api/videos/{id}/note` | Fetch Markdown note | `200 OK` / `404` | Returns note or not ready/found (needs 404 handler) | Yes (`VideoController`) |
+| `POST /api/videos/{id}/retry` | Re-queue a `FAILED` video | `202 Accepted` / `409` | Request accepted for async processing; `409 Conflict` if not `FAILED` (needs handler) | Yes (`VideoController`) |
 
 *(Invalid request bodies like blank `url` return `400 Bad Request` via `@Valid`.)*
 
@@ -384,7 +389,8 @@ Comparing the contract expected by the frontend ([README.md](file:///c:/Users/Pr
 public class PlaylistService {
     private final PlaylistRepository P;
     private final VideoRepository videoRepository;
-    // Lombok generates: public PlaylistService(PlaylistRepository P, VideoRepository videoRepository)
+    private final NoteRepository noteRepository;
+    // Lombok generates the constructor for all final fields
 }
 ```
 Why **constructor injection** is preferred over `@Autowired` field injection:
@@ -398,6 +404,19 @@ Why **constructor injection** is preferred over `@Autowired` field injection:
 - **Read methods** (`getAllPlaylists`, `getPlaylistById`): `@Transactional(readOnly = true)` tells Hibernate to **skip dirty checking** (no snapshots stored in memory), reducing memory/CPU overhead, and allows DB routers/drivers to direct reads to replicas.
 - **Note on `recalculateStatus()`:** Because the `Playlist` entity is loaded inside `@Transactional`, Hibernate tracks changes via **dirty checking** — even without calling `P.save(playlist)`, changes would flush at commit (calling `save` is harmless/explicit).
 - **How `@Transactional` works under the hood:** Spring wraps the bean in a **dynamic proxy**. Calling a `@Transactional` method from *another method in the same class* (`this.foo()`) bypasses the proxy (**self-invocation pitfall**).
+
+### `VideoService` & Cross-Service Coordination
+- `VideoService` injects `VideoRepository`, `NoteRepository`, and `PlaylistService` (constructor injection via `@RequiredArgsConstructor`).
+- **`getVideoNote(Long videoId)`** (`readOnly = true`): fetches `Notes` by `videoId` and accesses `note.getVideo()` *inside* the transactional boundary so the `LAZY` `@OneToOne` proxy initializes cleanly before returning `NoteResponse` (crucial because `open-in-view=false`).
+- **`retryVideo(Long videoId)`** (`@Transactional`): validates the video is `FAILED` (throwing `IllegalStateException` otherwise), resets `status = QUEUED` and `errorMessage = null`, saves, and calls `playlistService.recalculateStatus(...)` so the parent playlist status updates atomically in the same transaction. *(Later, wire this to re-enqueue the background worker job.)*
+
+### Bottom-Up Deletion Order
+Because `notes.video_id → videos.id` and `videos.playlist_id → playlists.id`, deleting a playlist without `ON DELETE CASCADE` in the DB requires deleting children first inside one `@Transactional` method:
+1. `noteRepository.deleteAllByPlaylistId(id)`
+2. `videoRepository.deleteAllByPlaylistId(id)`
+3. `P.deleteById(id)`
+
+Both repository methods use `@Modifying` + `@Query("DELETE FROM ...")` to avoid loading all child entities just to delete them.
 
 ---
 
@@ -433,34 +452,33 @@ File: [application.properties](file:///c:/Users/Prajwal/OneDrive/Desktop/playlis
 
 Great talking points when an interviewer asks: *"What bugs or improvements would you make to your current code?"*
 
-1. **Bug — `PlaylistRepository.findAllByCreatedAtDesc()`:**
-   - Missing `OrderBy`! Spring Data JPA tries to resolve a property named `createdAtDesc` and will fail at startup with `PropertyReferenceException`.
-   - **Fix:** Rename to `findAllByOrderByCreatedAtDesc()`.
-2. **Bug / Risk — Duplicate `ddl-auto` property:**
+1. **Bug — `PlaylistRepository.findAllOrderByCreatedAtDesc()`:**
+   - Missing **`By`**! Spring Data JPA requires `findAllByOrderByCreatedAtDesc()` so it parses `OrderByCreatedAtDesc` as sorting rather than a field name.
+2. **Bug — Leftover `P.deleteById(id);` in `PlaylistService.deletePlaylist()`:**
+   - There is an extra `P.deleteById(id);` right **before** `noteRepository.deleteAllByPlaylistId(id);`. Remove that first line so children are actually deleted before the parent playlist (also remove the duplicate repository imports at lines 15–17).
+3. **Bug — Order of statements in `VideoService.retryVideo()`:**
+   - `video.setStatus(JobStatus.QUEUED);` currently runs **before** `if (video.getStatus() != JobStatus.FAILED)`, so every retry fails with `IllegalStateException`. Move `video.setStatus(JobStatus.QUEUED);` **after** the `if` guard.
+4. **Bug / Risk — Duplicate `ddl-auto` property:**
    - Line 7 sets `validate`, line 11 overrides it with `update`. Remove the duplicate and switch to `validate` once Flyway migrations exist.
-3. **Security — Hardcoded DB password:**
+5. **Security — Hardcoded DB password:**
    - Committed in `application.properties`. **Fix:** Use `spring.datasource.password=${DB_PASSWORD}` and inject via environment variables / secrets manager (and rotate the password if pushed publicly).
-4. **Flyway is disabled:**
-   - Add `src/main/resources/db/migration/V1__init_schema.sql`, set `spring.flyway.enabled=true`, and set `spring.jpa.hibernate.ddl-auto=validate`.
-5. **Missing `@RestControllerAdvice` global exception handler:**
-   - `getPlaylistById` / `deletePlaylist` / `recalculateStatus` throw `IllegalArgumentException`, which currently produces `500 Internal Server Error` instead of `404 Not Found`.
-   - **Fix:** Add a custom `ResourceNotFoundException` + `@RestControllerAdvice` returning `ErrorResponse(message)` with proper `404` / `400` / `500` status codes.
-6. **Delete foreign key cascade:**
-   - `deleteById(id)` will throw a FK constraint error once `videos` or `notes` rows reference that playlist.
-   - **Fix:** Add `ON DELETE CASCADE` on foreign keys in the SQL migration (or delete children explicitly / configure cascading carefully).
-7. **Edge case in `recalculateStatus()`:**
-   - When `allVideos` is empty (`size == 0`), both `hasActive` and `hasFailed` are `false`, so it sets playlist status to `DONE`. Wait until videos are fetched, or stay `QUEUED` when empty.
-8. **Missing API features from contract:**
-   - Add `NoteRepository`, `GET /api/videos/{id}/note`, `POST /api/videos/{id}/retry`, CORS config, and the async worker (e.g., `@Async` thread pool or message queue like RabbitMQ/SQS/Redis for production scale).
-9. **Java & JPA naming conventions:**
-   - `videos` class → `Video` (PascalCase singular).
-   - `Notes.id` (`long`) → `Long` (wrapper allows `null` for unsaved transient entities).
-   - `Notes` `@Table` → `@Table(name = "notes")` (explicit lowercase table name).
-   - `Playlist.total_videos` / `done_videos` → `totalVideos` / `doneVideos` (keep `@Column(name = "total_videos")` for DB snake_case).
-   - `PlaylistService.P` → `playlistRepository`.
-   - Add DB index on `videos(playlist_id, position)` for fast ordered video lookups.
-10. **Testing:**
-    - Add `@WebMvcTest` for `PlaylistController`, Mockito unit tests for `PlaylistService` (especially `recalculateStatus` edge cases), and `@DataJpaTest` / Testcontainers (real PostgreSQL in Docker) for repository & migration tests.
+6. **Flyway is disabled:**
+   - Add `src/main/resources/db/migration/V1__init_schema.sql` (including `ON DELETE CASCADE` on FKs and index on `videos(playlist_id, position)`), set `spring.flyway.enabled=true`, and set `spring.jpa.hibernate.ddl-auto=validate`.
+7. **Missing `@RestControllerAdvice` global exception handler:**
+   - `getPlaylistById` / `deletePlaylist` / `recalculateStatus` / `getVideoNote` / `retryVideo` throw `IllegalArgumentException` or `IllegalStateException`, which currently produce `500 Internal Server Error` instead of `404` / `409` / `400`.
+   - **Fix:** Add `ResourceNotFoundException` + `GlobalExceptionHandler` (`@RestControllerAdvice`) returning `ErrorResponse(message)` with `404`, `409` (`IllegalStateException`), `400` (`MethodArgumentNotValidException` / `MethodArgumentTypeMismatchException`), and generic `500`.
+8. **Missing async pipeline & CORS:**
+   - Add CORS config (when calling backend outside Vite's dev proxy) and the async worker (YouTube playlist fetch + transcript extraction + LLM note generation via `@Async` thread pool or message queue for production scale).
+9. **Concurrency hardening on `retryVideo()`:**
+   - Once async workers run concurrently, guard retries with an atomic conditional update (`WHERE id = :id AND status = 'FAILED'`) so double-clicks cannot enqueue duplicate jobs.
+10. **Java & JPA naming conventions:**
+    - `videos` class → `Video` (PascalCase singular).
+    - `Notes.id` (`long`) → `Long` (wrapper allows `null` for unsaved transient entities).
+    - `Notes` `@Table` → `@Table(name = "notes")` (explicit lowercase table name).
+    - `Playlist.total_videos` / `done_videos` → `totalVideos` / `doneVideos` (keep `@Column(name = "total_videos")` for DB snake_case).
+    - `PlaylistService.P` / `VideoService.vr`/`nr`/`ps` / `VideoController.vs` → descriptive camelCase names.
+11. **Testing:**
+    - Add `@WebMvcTest` for `PlaylistController` & `VideoController`, Mockito unit tests for `PlaylistService` & `VideoService` (especially `recalculateStatus` empty-list edge case and `retryVideo` status guard), and `@DataJpaTest` / Testcontainers (real PostgreSQL in Docker) for repository & migration tests.
 
 ---
 
@@ -496,6 +514,12 @@ Great talking points when an interviewer asks: *"What bugs or improvements would
 **Q10. How does Spring handle JSON validation errors?**
 > When `@Valid` fails on `@RequestBody`, Spring throws `MethodArgumentNotValidException`. A `@RestControllerAdvice` handler can catch it, extract field error messages from `BindingResult`, and return `400 Bad Request` with the standard `ErrorResponse` JSON.
 
+**Q11. Why use `@Modifying` + `@Query` to delete child rows instead of `findAll()` + `deleteAll()`?**
+> A bulk JPQL `DELETE FROM Notes n WHERE n.video.playlist.id = :playlistId` executes as a single SQL `DELETE` statement without loading every row into the JVM heap or issuing `N` separate `DELETE` statements. Remember `@Modifying` queries require an active `@Transactional` context and bypass Hibernate's persistence context (use `clearAutomatically = true` if you read those same entities again later in the same transaction).
+
+**Q12. Why return `409 Conflict` instead of `400 Bad Request` when retrying a non-`FAILED` video?**
+> The request syntax itself is valid (a valid video ID in the URL), so it isn't a malformed request (`400`). The problem is that the resource's *current state* (`QUEUED`, `RUNNING`, or `DONE`) conflicts with the requested transition (`FAILED → QUEUED`), which is exactly what `409 Conflict` means in HTTP.
+
 ---
 
 ## 14. Quick Annotation & Term Glossary
@@ -518,6 +542,8 @@ Great talking points when an interviewer asks: *"What bugs or improvements would
 | `@UniqueConstraint` | Enforces composite uniqueness at the database level |
 | `@PrePersist` | Hook executed automatically before initial SQL `INSERT` |
 | `@Valid` / `@NotBlank` | Triggers Jakarta validation; rejects `null`, `""`, whitespace |
+| `@RestControllerAdvice` | Global exception interceptor mapping thrown exceptions to HTTP status codes + JSON |
+| `@Modifying` / `@Query` | Marks a custom JPQL/SQL `UPDATE` or `DELETE` query in a Spring Data repository |
 | `record` (Java) | Immutable data-carrier class (ideal for DTOs) |
 | `Instant` | Immutable UTC timestamp (`java.time`) |
 | **HikariCP** | Fast default JDBC connection pool in Spring Boot |
